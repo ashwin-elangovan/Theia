@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Bundled libaom 3.11 expects the NASM 2.x help output for -Ox.
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.3', '3.4']
+        include:
+          - ruby: '3.3'
+            rust: '1.80.1'
+          - ruby: '3.4'
+            rust: stable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: clippy, rustfmt
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+      - run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev nasm
+      - run: cargo fmt --all --check
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: bundle exec rake compile
+        env:
+          RB_SYS_CARGO_PROFILE: dev
+      - run: bundle exec rspec
+        env:
+          THEIA_TEST_BROWSER: ${{ steps.chrome.outputs.chrome-path }}
+          THEIA_TEST_NO_SANDBOX: '1'
+      - run: bundle exec rubocop
+
+  blitz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev libfontconfig1-dev nasm
+      - run: cargo test --locked --features blitz
+      - run: bundle exec rake compile && bundle exec rspec
+        env:
+          THEIA_BLITZ: '1'
+          RB_SYS_CARGO_PROFILE: dev

@@ -1,100 +1,140 @@
 # Theia
 
-A Ruby gem to 
+Theia is a Ruby gem for capturing website screenshots, comparing images, and compressing images. It uses Ferrum for Chrome DevTools Protocol (CDP) capture and a native Rust extension for image processing. The image API accepts paths and binary strings and returns binary data you can save or pass to another operation.
 
-1) Transform website URL into PNGs or JPEGs using [Puppeteer](https://github.com/GoogleChrome/puppeteer).
-2) Compare two images using Node JS Library [Pixelmatch](https://github.com/mapbox/pixelmatch)
-3) Compress an image using Sharp [Sharp](https://github.com/lovell/sharp)
+## Install
 
-## Installation
+```sh
+gem install theia
+```
 
-### Ruby Dependencies
+Theia requires Ruby 3.2 or later. Precompiled gems target Ruby 3.2–3.4 on x86-64 and ARM64 Linux with glibc and on Intel and Apple Silicon macOS. Image comparison and compression run with the installed gem alone. CDP screenshots also need a browser binary or a WebSocket endpoint.
 
-Add this line to your application's Gemfile:
+To build the source gem, install Rust 1.80.1 or later, a C/C++ toolchain, libclang, CMake, and NASM on x86-64. The build bundles the AVIF and WebP codecs. Optional Blitz builds require Rust 1.88 or later.
+
+```sh
+bundle install
+bundle exec rake compile
+bundle exec rspec
+```
+
+## Screenshots
 
 ```ruby
-gem 'theia'
+require 'theia'
+
+Theia.configure do |config|
+  config.screenshot_engine = :headless_shell
+  config.browser_path = ENV.fetch('THEIA_BROWSER_PATH', nil)
+  config.pool_size = 2
+  config.timeout = 30
+end
+
+shot = Theia.screenshot(
+  'https://example.com',
+  device: :iphone_15_pro,
+  full_page: true,
+  format: :webp,
+  wait_for_network_idle: true,
+  wait_for_selector: '#app',
+  ignore_selectors: ['.timestamp']
+)
+shot.save('screenshot.webp')
 ```
 
-### Node dependencies
+Theia reuses browser processes and opens a separate browser context for each capture. Use `Theia.shutdown!` to close the pool explicitly. `orientation: :landscape` swaps the preset dimensions. Pass `element_selector:` for an element capture, or `full_page: true` for the document. An element selector takes precedence when both are supplied. Captures support custom `headers:`, `cookies:`, and PNG, JPEG, WebP, and AVIF output. The returned `ignored_regions` use coordinates in the captured image, including the device pixel ratio and crop offset.
 
-```bash
-nvm use 10.16.3
-npm install puppeteer pixelmatch sharp
-```
+| Engine | Source | Typical use |
+| --- | --- | --- |
+| `:headless_shell` | Finds `chrome-headless-shell` on PATH, then falls back to Chrome or Chromium | Default Chromium screenshots |
+| `:chrome` | Chrome or Chromium in new headless mode | Chromium rendering |
+| `:remote_cdp` | `ws_url:` or `THEIA_CDP_WS_URL` | A remote Chrome-compatible service |
+| `:obscura` | A rendering-enabled Obscura executable or CDP URL | Lightweight browser rendering |
+| `:lightpanda` | A Lightpanda executable or CDP URL | Viewport captures and layout checks |
+| `:blitz` | Optional software renderer compiled into the gem | Static HTML such as emails and invoices |
 
-## Usage
+Theia searches PATH for local browsers and accepts an explicit `browser_path`. Obscura and Lightpanda use their own renderers, so keep screenshot baselines tied to an engine. Lightpanda supports viewport capture. A remote provider's capabilities depend on the browser and CDP methods it exposes.
 
-### Screenshot [Google Puppeteer]
+Install Blitz with `THEIA_BLITZ=1 gem install theia --platform ruby`, then capture static HTML using `Theia.screenshot(html: '<h1>Invoice</h1>', engine: :blitz)`. Blitz supports in-memory HTML and full-page output. Give it inline styles and assets. It renders static content without JavaScript, network waits, browser credentials, and selector options.
+
+## Image comparison
 
 ```ruby
-# Theia screenshot accepts a valid website URL for initialization.
-theia_screenshot = Theia::Screenshot.new(<website_url>)
-
-# Get a screenshot
-png = theia_screenshot.to_png(<save_location>, options)
-jpeg = theia_screenshot.to_jpeg(<save_location>, options) 
+diff = Theia.compare(
+  'baseline.png',
+  shot.bytes,
+  algorithm: :ssim,
+  threshold: 0.98,
+  mismatch_strategy: :pad,
+  ignore_regions: shot.ignored_regions
+)
+diff.save_diff('diff.png')
+puts diff.score
+puts diff.passed?
 ```
-`<save_location>` must be in the format of `output_file.png` or `output_file.jpg`
 
-#### Options
+| Algorithm | Threshold default | Result |
+| --- | --- | --- |
+| `:ssim` | `0.98` | Passes when mean structural similarity meets the threshold |
+| `:ciede2000` | `2.3` | Passes when every included pixel is within the Delta E tolerance |
+| `:pixel` | `0.1` | Passes when every included pixel is within the YIQ tolerance, with anti-aliasing ignored by default |
+| `:phash` | `0.90` | Passes when perceptual-hash similarity meets the threshold. The result has no per-pixel mismatch count. |
 
-`options` is an object literal with the following properties:
+Dimension mismatches raise by default. Use `:pad` to align both images to the top-left on transparent canvases or `:resize` to resize the second image to the first. Explicit mask rectangles use `{ x:, y:, width:, height: }`. A fully masked comparison passes with a score of `1.0`. Use `generate_diff: false` when you only need a score.
 
-* `full_page` When true, takes a screenshot of the full scrollable page. Defaults to false, values: `true/false`
-* `device` Devices which will be used to generate screenshot, values: `mobile, iphone, ipad, desktop` and their respective landscapes by appending `_landscape`
-* `url` Valid website URL, eg: `https://www.google.com`
-* `quality` The quality of the image, between `0-100`. Not applicable to png images, values: 0-100
-* `omit_background` Hides default white background and allows capturing screenshots with transparency. Defaults to false, values: `true/false`
-
-### Image Compare [Pixelmatch]
+## Compression
 
 ```ruby
-theia_compare = Theia::ImageCompare.new
-
-# Compare 2 pngs
-theia_compare.compare(<file1.png>, <file2.png>, <output.png>, options)
+compressed = Theia.compress('photo.jpeg', format: :avif, quality: 75, target_size_kb: 100)
+compressed.save('photo.avif')
+puts compressed.savings_percent
 ```
 
-Only PNG compare is supported now. JPEG will be added in the near future.
+Formats are `:png`, `:jpeg`, `:webp`, and `:avif`. Omitting `format:` keeps the source format. PNG encoding is lossless and accepts `compression_level: 0..9`. WebP also supports `lossless: true`. JPEG supports progressive encoding and composites transparency onto white. A size budget is in KiB and raises `Theia::CompressionError` if the encoder cannot meet it. PNG strips ancillary metadata according to oxipng's safe policy by default. With `strip_metadata: false`, PNG retains source PNG metadata and PNG/JPEG outputs can carry supported ICC and EXIF data. WebP and AVIF output are re-encoded without source metadata.
 
-#### Options
+## Command line
 
-`options` is an object literal with the following properties:
-
-* `threshold` Matching threshold, ranges from `0` to `1`. Smaller values make the comparison more sensitive. `0.1` by default.
-* `include_a_a` If `true`, disables detecting and ignoring anti-aliased pixels. `false` by default.
-* `alpha` Blending factor of unchanged pixels in the diff output. Ranges from `0` for pure white to `1` for original brightness. `0.1` by default.
-* `aa_color` The color of anti-aliased pixels in the diff output in `[R, G, B]` format. `[255, 255, 0]` by default.
-* `diff_color` The color of differing pixels in the diff output in `[R, G, B]` format. `[255, 0, 0]` by default.
-* `diff_mask` Draw the diff over a transparent background (a mask), rather than over the original image. Will not draw anti-aliased pixels (if detected).
-
-Compares two images, writes the output diff and returns the number of mismatched pixels.
-
-### Image Compress [Sharp]
-
-```ruby
-theia_compress = Theia::ImageCompress.new(<image_type>)
-
-# Compress an image
-theia_compare.compress(<file1>, <output>, options)
+```sh
+theia screenshot --engine headless_shell --full-page https://example.com current.png
+theia compare --algorithm ssim --diff diff.png baseline.png current.png
+theia compress --format avif --quality 75 hero.png hero.avif
 ```
-Currently `png` and `jpeg` images are supported.
 
-`options` is an object literal with the following properties:
+Use `theia COMMAND --help` for options. Screenshot and compression accept `-` as the output path to stream bytes to standard output. Comparison prints JSON and exits with status 0 for a pass, 1 for a difference, or 2 for an error.
 
-* `compression_level` zlib compression level, 0-9 (optional, default 9). Only for PNGs
-* `quality` Use the lowest number of colours needed to achieve given quality, requires libvips compiled with support for libimagequant (optional, default 100)
-* `force` Boolean force JPEG/PNG output, otherwise attempt to use input format (optional, default true)
-* `adaptive_filtering` Use adaptive row filtering (optional, default false)
-* `palette` Quantise to a palette-based image with alpha transparency (boolean)
-* `colours` Maximum number of palette entries, requires libvips compiled with support for libimagequant (optional, default 256)
-* `progressive` Only for JPEG. Use progressive (interlace) scan (optional, default false)
-* `optimise_coding` Only for JPEG. Optimise Huffman coding tables (optional, default true)
+## Migrating from the original gem
 
-### Contributions
-Feel free to send suggestions, point out issues, or submit pull requests.
+| Original call | Theia 2 equivalent |
+| --- | --- |
+| `Theia::Screenshot.new(url).to_png(path)` | `Theia.screenshot(url).save(path)` |
+| `Theia::Screenshot.new(url).to_jpeg(path)` | `Theia.screenshot(url, format: :jpeg).save(path)` |
+| `Theia::ImageCompare.new.compare(a, b, path)` | `Theia.compare(a, b, algorithm: :pixel).save_diff(path)` |
+| `Theia::ImageCompress.new('jpg').compress(a, path)` | `Theia.compress(a, format: :jpeg).save(path)` |
 
+Call `ComparisonResult#mismatched_pixels` to read the old comparison return value. Use `:pixel` for the nearest match to the original PNG threshold semantics. Regenerate screenshot baselines when switching engines or device presets.
 
+## Development and benchmarks
 
+```sh
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+THEIA_TEST_BROWSER=/path/to/chromium bundle exec rspec
+bundle exec rubocop
+```
 
+To benchmark the release build on your machine, run `bundle exec rake compile` and time a fixed image pair. Reuse the same test images and options when comparing runs.
+
+```sh
+bundle exec ruby -Ilib -rtheia -rbenchmark/ips -e '
+  input = File.binread("spec/fixtures/jpg_image.jpg")
+  edited = Theia.compress(input, quality: 85).bytes
+  Benchmark.ips do |bench|
+    bench.report("SSIM") { Theia.compare(input, edited, generate_diff: false) }
+    bench.report("pHash") { Theia.compare(input, edited, algorithm: :phash, generate_diff: false) }
+  end
+'
+```
+
+The release workflow builds the source gem and four platform gems with rake-compiler-dock. Configure a RubyGems trusted publisher for the release workflow and its `rubygems` environment before tagging a release.
+
+Theia is licensed under the MIT License.

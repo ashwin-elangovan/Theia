@@ -1,23 +1,56 @@
-require: rubocop-rspec
+plugins: rubocop-rspec
 
-Layout/DotPosition:
-  EnforcedStyle: trailing
+AllCops:
+  TargetRubyVersion: 3.2
+  NewCops: enable
+  inherit_mode:
+    merge:
+      - Exclude
+  Exclude:
+    - 'pkg/**/*'
+    - 'target/**/*'
+    - 'tmp/**/*'
+
+Layout/LineLength:
+  Max: 120
+
+Metrics/ParameterLists:
+  CountKeywordArgs: false
 
 Metrics/BlockLength:
   Exclude:
-    - "**/*_spec.rb"
+    - 'spec/**/*'
+    - 'theia.gemspec'
+
+RSpec/ExampleLength:
+  Max: 15
+
+RSpec/MultipleExpectations:
+  Max: 4
+
+Metrics/AbcSize:
+  Max: 30
+  Exclude:
+    - 'lib/theia/cli.rb'
 
 Metrics/ClassLength:
   Max: 125
+  Exclude:
+    - 'lib/theia/drivers/cdp.rb'
 
-Metrics/LineLength:
-  Max: 120
+Metrics/MethodLength:
+  Max: 25
 
-RSpec/ExampleLength:
+Metrics/CyclomaticComplexity:
   Max: 12
 
-RSpec/MessageSpies:
-  EnforcedStyle: receive
+Metrics/PerceivedComplexity:
+  Max: 12
 
-RSpec/NestedGroups:
-  Max: 5
+Naming/VariableNumber:
+  AllowedIdentifiers:
+    - iphone_15_pro
+    - pixel_8
+
+Gemspec/DevelopmentDependencies:
+  Enabled: false
