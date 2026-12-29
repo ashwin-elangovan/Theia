@@ -8,8 +8,9 @@ permissions:
   contents: read
 
 jobs:
+  # Bundled libaom 3.11 expects the NASM 2.x help output for -Ox.
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +46,7 @@ jobs:
       - run: bundle exec rubocop
 
   blitz:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
