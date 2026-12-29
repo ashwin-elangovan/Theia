@@ -3,6 +3,9 @@ plugins: rubocop-rspec
 AllCops:
   TargetRubyVersion: 3.2
   NewCops: enable
+  inherit_mode:
+    merge:
+      - Exclude
   Exclude:
     - 'pkg/**/*'
     - 'target/**/*'
