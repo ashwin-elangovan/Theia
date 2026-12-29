@@ -1,28 +1,33 @@
 # frozen_string_literal: true
 
-lib = File.expand_path('lib', __dir__)
-$LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
+require_relative 'lib/theia/version'
 
-require 'theia/version'
+Gem::Specification.new do |spec|
+  spec.name = 'theia'
+  spec.version = Theia::VERSION
+  spec.authors = ['Ashwin Elangovan']
+  spec.email = ['ashelangovan97@gmail.com']
+  spec.homepage = 'http://github.com/ashelangovan/theia'
+  spec.license = 'MIT'
+  spec.summary = 'Capture website screenshots, compare images, and compress images'
+  spec.required_ruby_version = '>= 3.2'
+  spec.require_paths = ['lib']
+  spec.extensions = ['ext/theia_native/extconf.rb']
+  spec.files = Dir['lib/**/*.rb', 'ext/**/*.{rb,rs,toml}', 'exe/*', 'Cargo.{toml,lock}', 'LICENSE', 'README.md']
+  spec.bindir = 'exe'
+  spec.executables = spec.files.grep(%r{\Aexe/}).map { |file| File.basename(file) }
 
-Gem::Specification.new do |s|
-  s.name = 'theia'
-  s.version = Theia::VERSION
-  s.authors = ['Ashwin Elangovan']
-  s.email       = %w[ashelangovan97@gmail.com]
-  s.homepage    = 'http://github.com/ashelangovan/theia'
-  s.license     = 'MIT'
-  s.date = '2019-09-13'
-  s.summary = 'A Ruby gem to create, compress, compare PNGs or JPEGs using Google Puppeteer/Chromium'
-  s.require_paths = ['lib']
-  s.executables   = s.files.grep(%r{^bin/}) { |f| File.basename(f) }
-  s.test_files    = s.files.grep(%r{^spec/})
+  spec.add_dependency 'ferrum', '~> 0.15.0'
+  spec.add_dependency 'rb_sys', '~> 0.9'
 
-  s.add_dependency 'schmooze', '~> 0.2'
-
-  s.add_development_dependency 'mini_magick', '~> 4.9'
-  s.add_development_dependency 'rspec', '~> 3.8'
-  s.add_development_dependency 'rubocop', '~> 0.72'
-  s.add_development_dependency 'rubocop-rspec', '~> 1.33'
-  s.add_development_dependency 'simplecov', '~> 0.17'
+  spec.add_development_dependency 'benchmark-ips', '~> 2.0'
+  spec.add_development_dependency 'rake', '~> 13.0'
+  spec.add_development_dependency 'rake-compiler', '~> 1.2'
+  spec.add_development_dependency 'rake-compiler-dock', '~> 1.0'
+  spec.add_development_dependency 'rspec', '~> 3.13'
+  spec.add_development_dependency 'rubocop', '~> 1.0'
+  spec.add_development_dependency 'rubocop-rspec', '~> 3.0'
+  spec.add_development_dependency 'webrick', '~> 1.8'
+  spec.add_development_dependency 'yard', '~> 0.9'
+  spec.metadata['rubygems_mfa_required'] = 'true'
 end

@@ -1,103 +1,85 @@
-require 'theia/utils'
-require 'schmooze'
-require 'theia/exceptions'
+# frozen_string_literal: true
+
+require 'uri'
 
 module Theia
-  class Screenshot
+  # Routes screenshot requests and maps page coordinates to image pixels.
+  module Screenshot
+    FORMATS = %i[png jpeg webp avif].freeze
 
-    DEFAULT_DEVICE = 'Kindle Fire HDX'.freeze
+    module_function
 
-    DEVICES = [
-      [:mobile, 'Pixel 2 XL'],
-      [:mobile_landscape, 'Pixel 2 XL landscape'],
-      [:iphone, 'iPhone XR'],
-      [:iphone_landscape, 'iPhone XR landscape'],
-      [:ipad, 'iPad Pro'],
-      [:ipad_landscape, 'iPad Pro landscape'],
-      [:desktop, 'Kindle Fire HDX'],
-      [:desktop_landscape, 'Kindle Fire HDX landscape']
-    ]
-
-    DEVICE_HASH = Hash[*DEVICES.map { |i| [i[0], i[1]] }.flatten]
-      #
-      # Processor helper class for calling out to Puppeteer NodeJS library
-      #
-    class Processor < Schmooze::Base
-      dependencies puppeteer: 'puppeteer'
-
-      def self.convert_function
-        <<~FUNCTION
-          async (website_url, device, options) => {
-            let browser;
-            try {
-              // Launch the browser and create a page
-              browser = await puppeteer.launch();
-              const page = await browser.newPage();
-              const devices = require('puppeteer/DeviceDescriptors');
-              await page.emulate(devices[device]);
-              await page.goto(website_url);
-              return await page.screenshot(options);
-            } finally {
-              if (browser) {
-                await browser.close();
-              }
-            }
-          }
-        FUNCTION
+    def call(url = nil, html: nil, engine: nil, ws_url: nil, device: :desktop, orientation: :portrait,
+             full_page: false, format: :png, quality: 85, freeze_animations: true, wait_for_network_idle: false,
+             wait_for_selector: nil, element_selector: nil, ignore_selectors: [], headers: {}, cookies: [])
+      validate_target!(url, html)
+      configuration = Theia.configuration
+      engine = (engine || configuration.screenshot_engine).to_s.to_sym
+      orientation = orientation.to_s.to_sym
+      format = format.to_s.to_sym
+      raise UnsupportedFormatError, "Unsupported screenshot format: #{format}" unless FORMATS.include?(format)
+      unless quality.is_a?(Integer) && (1..100).cover?(quality)
+        raise ConfigurationError, 'quality must be an integer in 1..100'
       end
-      method :convert_screenshot, convert_function
+
+      request = Drivers::Base::Request.new(
+        url: url, html: html, device: Devices.fetch(device, orientation), orientation: orientation,
+        full_page: full_page, format: format, quality: quality, freeze_animations: freeze_animations,
+        wait_for_network_idle: wait_for_network_idle, wait_for_selector: wait_for_selector,
+        element_selector: element_selector, ignore_selectors: Array(ignore_selectors),
+        headers: headers, cookies: cookies
+      )
+      capture = driver_for(engine, configuration, ws_url).capture(request)
+      result(capture, request, engine)
     end
 
-    def initialize(url)
-      @url = url
+    def driver_for(engine, configuration, ws_url)
+      return Drivers::Blitz.new(engine: engine) if engine == :blitz
+      if Drivers::Cdp::CAPABILITIES.key?(engine)
+        return Drivers::Cdp.new(engine: engine, configuration: configuration, ws_url: ws_url)
+      end
+
+      raise UnsupportedEngineError, "Unknown screenshot engine: #{engine}"
     end
 
-    #
-    # Request URL with provided options and create screenshot
-    #
-    def screenshot(path, format, options)
-      device = DEVICE_HASH[options[:device]&.to_sym] || DEFAULT_DEVICE
-      custom_params = construct_params(path, format, Utils.except!(options, :device))
-      result = processor.convert_screenshot @url, device, custom_params
-      return unless result
-      result['data'].pack('C*')
+    def validate_target!(url, html)
+      return if url.nil? && html.is_a?(String)
+      raise ConfigurationError, 'Provide either a URL or html:' unless url.is_a?(String) && html.nil?
+
+      uri = URI.parse(url)
+      return if (uri.is_a?(URI::HTTP) && uri.host) || (uri.scheme == 'file' && uri.path&.start_with?('/'))
+
+      raise ConfigurationError, 'Expected an HTTP(S) or file URL'
+    rescue URI::InvalidURIError
+      raise ConfigurationError, 'Expected an HTTP(S) or file URL'
     end
 
-    def construct_params(path, format, options)
-      path ||= DEFAULT_PATH
-      params = { path: path }
-      allowed_options = options.slice(:quality, :clip, :omit_background, :full_page)
-      normalized_options = Utils.normalize_object allowed_options
-      params.merge!(normalized_options)
-      params['type'] = format if format.is_a? ::String
-      params
+    def result(capture, request, engine)
+      width, height, format = Native.dimensions(capture.bytes)
+      bytes = if format == request.format
+                capture.bytes.freeze
+              else
+                ImageCompress.call(capture.bytes, format: request.format, quality: request.quality).bytes
+              end
+      regions = image_regions(capture, width, height)
+      ScreenshotResult.new(bytes: bytes, format: request.format, width: width, height: height, url: capture.url&.freeze,
+                           engine: engine, ignored_regions: regions)
     end
 
-    #
-    # Request URL with provided options and create PNG
-    #
-    def to_png(path, options = {})
-      return raise Exceptions::InvalidFileFormatError unless valid_output_format?(path, 'png')
-      screenshot(path, 'png', options)
+    def image_regions(capture, width, height)
+      capture.regions.filter_map do |x, y, w, h|
+        next unless w.positive? && h.positive?
+
+        left, right = pixel_bounds(x - capture.origin_x, w, capture.dpr, width)
+        top, bottom = pixel_bounds(y - capture.origin_y, h, capture.dpr, height)
+        next unless right > left && bottom > top
+
+        { x: left, y: top, width: right - left, height: bottom - top }.freeze
+      end.freeze
     end
 
-    #
-    # Request URL with provided options and create JPEG
-    #
-    def to_jpeg(path, options = {})
-      return raise Exceptions::InvalidFileFormatError unless valid_output_format?(path, 'jpeg')
-      screenshot(path, 'jpeg', options)
-    end
-
-    private
-
-    def processor
-      Theia::Screenshot::Processor.new(Utils.root_path)
-    end
-
-    def valid_output_format?(path, format)
-      given_format = path.split('.').last
-      format == given_format
+    def pixel_bounds(start, length, dpr, limit)
+      [(start * dpr).floor.clamp(0, limit), ((start + length) * dpr).ceil.clamp(0, limit)]
     end
   end
 end

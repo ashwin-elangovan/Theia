@@ -1,0 +1,95 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'webrick'
+
+RSpec.describe Theia, '.screenshot' do
+  let(:html) { File.read(File.expand_path('../fixtures/capture.html', __dir__)) }
+
+  context 'with a local Chrome or Chromium' do
+    let(:server) do
+      WEBrick::HTTPServer.new(
+        BindAddress: '127.0.0.1', Port: 0, AccessLog: [], Logger: WEBrick::Log.new(File::NULL)
+      )
+    end
+    let(:url) { "http://127.0.0.1:#{server.config[:Port]}/" }
+
+    around do |example|
+      browser = ENV.fetch('THEIA_TEST_BROWSER', nil)
+      skip 'Set THEIA_TEST_BROWSER to run the Chrome integration specs' unless browser
+
+      previous = described_class.configuration.dup
+      described_class.configure do |config|
+        config.browser_path = browser
+        config.browser_options = ENV['THEIA_TEST_NO_SANDBOX'] == '1' ? { 'no-sandbox' => nil } : {}
+        config.timeout = 10
+        config.pool_size = 1
+      end
+
+      fixture = html
+      server.mount_proc('/') do |request, response|
+        response['Content-Type'] = 'text/html'
+        response.body = fixture.sub('TOKEN', request.query['color'] == 'blue' ? 'blue' : 'red')
+      end
+      thread = Thread.new { server.start }
+      example.run
+    ensure
+      if previous
+        described_class.shutdown!
+        server.shutdown
+        thread&.join
+        described_class.configure do |config|
+          %i[browser_path browser_options timeout pool_size].each do |attribute|
+            config.public_send("#{attribute}=", previous.public_send(attribute))
+          end
+        end
+      end
+    end
+
+    it 'masks a changing page region so the screenshots compare exactly' do
+      options = { full_page: true, wait_for_network_idle: true, wait_for_selector: '.timestamp',
+                  ignore_selectors: ['.timestamp'] }
+      first = described_class.screenshot(url, **options)
+      second = described_class.screenshot("#{url}?color=blue", **options)
+      expect(first).to have_attributes(width: 1440, height: 1200)
+      expect(first.ignored_regions).to eq([{ x: 12, y: 20, width: 80, height: 20 }])
+      expect(described_class.compare(first.bytes, second.bytes).score).to be < 1.0
+      result = described_class.compare(first.bytes, second.bytes, ignore_regions: first.ignored_regions, threshold: 1.0)
+      expect(result).to have_attributes(passed: true, score: 1.0)
+    end
+
+    it 'captures a below-the-fold element and transcodes it to WebP' do
+      shot = described_class.screenshot(html: html, engine: :chrome, element_selector: '#stable', format: :webp)
+      expect(shot).to have_attributes(width: 100, height: 40, format: :webp, url: nil)
+      expect(shot.bytes).to start_with('RIFF')
+    end
+
+    it 'connects to a separately launched browser through a WebSocket endpoint' do
+      options = described_class.configuration.browser_options
+      browser = Ferrum::Browser.new(browser_path: described_class.configuration.browser_path, headless: :new,
+                                    browser_options: options)
+      shot = described_class.screenshot(url, engine: :remote_cdp, ws_url: browser.process.ws_url.to_s)
+      expect(shot).to have_attributes(engine: :remote_cdp, width: 1440, height: 900)
+    ensure
+      described_class.shutdown!
+      browser&.quit
+    end
+  end
+
+  it 'validates incompatible Lightpanda captures before opening a connection' do
+    expect { described_class.screenshot(html: html, engine: :lightpanda, full_page: true) }
+      .to raise_error(Theia::UnsupportedCapabilityError)
+  end
+
+  it 'renders HTML without a browser when the optional Blitz feature is enabled' do
+    if Theia::Native.respond_to?(:render_html)
+      result = described_class.screenshot(html: html, engine: :blitz, full_page: true)
+      expect(result).to have_attributes(width: 1440, height: 1200, engine: :blitz)
+      expect(result.bytes).to start_with("\x89PNG\r\n\x1a\n".b)
+    else
+      expect do
+        described_class.screenshot(html: html, engine: :blitz)
+      end.to raise_error(Theia::UnsupportedEngineError, /THEIA_BLITZ/)
+    end
+  end
+end

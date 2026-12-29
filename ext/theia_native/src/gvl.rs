@@ -1,0 +1,48 @@
+use crate::error::NativeError;
+use std::ffi::c_void;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::ptr;
+
+struct Work<F, T> {
+    function: Option<F>,
+    result: Option<Result<T, NativeError>>,
+}
+
+unsafe extern "C" fn run<F, T>(data: *mut c_void) -> *mut c_void
+where
+    F: FnOnce() -> Result<T, NativeError>,
+{
+    // Ruby calls this synchronously with the pointer passed by without_gvl.
+    let work = unsafe { &mut *data.cast::<Work<F, T>>() };
+    work.result = Some(
+        catch_unwind(AssertUnwindSafe(|| {
+            let function = work.function.take().ok_or(NativeError::Worker)?;
+            function()
+        }))
+        .unwrap_or(Err(NativeError::Worker)),
+    );
+    ptr::null_mut()
+}
+
+pub fn without_gvl<F, T>(function: F) -> Result<T, NativeError>
+where
+    F: FnOnce() -> Result<T, NativeError> + Send,
+    T: Send,
+{
+    let mut work = Work {
+        function: Some(function),
+        result: None,
+    };
+    // Only owned Rust values enter this callback. No Ruby API calls may occur there.
+    // The callback writes its result into work before Ruby returns to this stack frame.
+    // Avoid a Ruby non-local exit crossing the Rust frame on a pending interrupt.
+    unsafe {
+        rb_sys::rb_thread_call_without_gvl2(
+            Some(run::<F, T>),
+            (&mut work as *mut Work<F, T>).cast(),
+            None,
+            ptr::null_mut(),
+        );
+    }
+    work.result.unwrap_or(Err(NativeError::Worker))
+}

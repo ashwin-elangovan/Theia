@@ -8,3 +8,7 @@
 /spec/reports/
 /tmp/
 *.gem
+/target/
+/lib/theia/theia_native.*
+/ext/theia_native/Makefile
+/ext/theia_native/mkmf.log

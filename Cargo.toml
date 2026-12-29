@@ -1,0 +1,3 @@
+[workspace]
+members = ["ext/theia_native"]
+resolver = "2"

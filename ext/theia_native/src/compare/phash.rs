@@ -1,0 +1,70 @@
+use super::{luminance, Pair};
+use crate::{error::NativeError, loader};
+use fast_image_resize::PixelType;
+use image::RgbaImage;
+use rustdct::DctPlanner;
+
+const SIZE: usize = 32;
+
+pub fn compare(pair: &Pair) -> Result<f64, NativeError> {
+    if pair.total == 0 {
+        return Ok(1.0);
+    }
+    let (left, right) = rayon::join(
+        || hash(&pair.left, &pair.mask),
+        || hash(&pair.right, &pair.mask),
+    );
+    Ok(1.0 - f64::from((left? ^ right?).count_ones()) / 64.0)
+}
+
+fn hash(image: &RgbaImage, mask: &[bool]) -> Result<u64, NativeError> {
+    let gray: Vec<_> = image
+        .as_raw()
+        .chunks_exact(4)
+        .zip(mask)
+        .map(|(pixel, &masked)| {
+            if masked {
+                0
+            } else {
+                luminance(pixel).round() as u8
+            }
+        })
+        .collect();
+    let resized = loader::resize(
+        &gray,
+        image.width(),
+        image.height(),
+        SIZE as u32,
+        SIZE as u32,
+        PixelType::U8,
+    )?;
+    let mut data: Vec<_> = resized.into_iter().map(f64::from).collect();
+    let mut planner = DctPlanner::new();
+    let dct = planner.plan_dct2(SIZE);
+    for row in data.chunks_exact_mut(SIZE) {
+        dct.process_dct2(row);
+    }
+    for x in 0..8 {
+        let mut column: Vec<_> = (0..SIZE).map(|y| data[y * SIZE + x]).collect();
+        dct.process_dct2(&mut column);
+        for y in 0..8 {
+            data[y * SIZE + x] = column[y];
+        }
+    }
+    let coefficients: Vec<_> = data
+        .chunks_exact(SIZE)
+        .take(8)
+        .flat_map(|row| &row[..8])
+        .skip(1)
+        .copied()
+        .collect();
+    let mut sorted = coefficients.clone();
+    sorted.sort_unstable_by(f64::total_cmp);
+    let median = sorted[sorted.len() / 2];
+    Ok(coefficients
+        .iter()
+        .enumerate()
+        .fold(0, |value, (index, &coefficient)| {
+            value | (u64::from(coefficient > median) << index)
+        }))
+}
