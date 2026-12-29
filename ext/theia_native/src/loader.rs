@@ -37,6 +37,8 @@ pub struct Metadata {
     pub exif: Option<Vec<u8>>,
 }
 
+/// Decoded pixels in a common 8-bit RGBA layout, with source format and optional
+/// metadata kept separately for encoders that can preserve them.
 pub struct LoadedImage {
     pub pixels: RgbaImage,
     pub format: Format,
@@ -44,6 +46,7 @@ pub struct LoadedImage {
 }
 
 fn detect_format(bytes: &[u8]) -> Result<Format, NativeError> {
+    // The input might come from memory or have a misleading filename. Inspect the file signature.
     match image::guess_format(bytes).map_err(load_error)? {
         ImageFormat::Png => Ok(Format::Png),
         ImageFormat::Jpeg => Ok(Format::Jpeg),
@@ -178,6 +181,8 @@ pub fn align(
                 image::imageops::replace(&mut canvas, source, 0, 0);
                 canvas
             };
+            // The widest and tallest inputs can be different images, so their
+            // combined canvas can be much larger than either input alone.
             if u64::from(width) * u64::from(height) > 128 * 1024 * 1024 {
                 return Err(NativeError::ImageLoad(
                     "padded image exceeds the pixel limit".into(),
@@ -217,6 +222,8 @@ pub fn resize(
 
     let source = ImageRef::new(width, height, bytes, pixel_type).map_err(load_error)?;
     let mut output = Image::new(to_width, to_height, pixel_type);
+    // The resizer's default alpha handling premultiplies RGBA for filtering and
+    // converts back on output, keeping hidden colors out of transparent edges.
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
     Resizer::new()
         .resize(&source, &mut output, &options)

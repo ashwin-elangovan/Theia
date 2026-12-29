@@ -3,6 +3,8 @@
 module Theia
   # Validates comparison inputs and maps native results to the Ruby API.
   module ImageCompare
+    # SSIM and pHash need a minimum similarity score. Pixel uses a normalized
+    # maximum difference, and CIEDE2000 uses a maximum difference in Delta E units.
     DEFAULT_THRESHOLDS = { ssim: 0.98, ciede2000: 2.3, pixel: 0.1, phash: 0.90 }.freeze
     RECTANGLE_KEYS = %i[x y width height].freeze
 
@@ -46,6 +48,8 @@ module Theia
       raise ConfigurationError, 'diff_color must contain three integers in 0..255'
     end
 
+    # Origins may lie outside the image, for instance after clipping a screenshot.
+    # Rust clips the rectangles to the dimensions of the comparison grid.
     def rectangles(regions)
       raise ConfigurationError, 'ignore_regions must be an array of rectangles' unless regions.is_a?(Array)
 

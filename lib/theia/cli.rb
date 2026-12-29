@@ -15,6 +15,8 @@ module Theia
       @stderr = stderr
     end
 
+    # Return a process status. Zero means success, 1 means compare found a
+    # difference, and 2 means the command could not run successfully.
     def run(arguments)
       args = arguments.dup
       case (command = args.shift)
@@ -56,6 +58,7 @@ module Theia
     end
 
     def compare(args)
+      # Generate a diff image only when there is a destination for the binary output.
       options = { generate_diff: false }
       diff_path = nil
       parser = OptionParser.new do |p|

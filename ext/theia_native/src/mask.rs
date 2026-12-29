@@ -13,11 +13,13 @@ pub fn mask(width: u32, height: u32, regions: &[Rect]) -> Vec<bool> {
 
     for rect in regions {
         // Clip both ends of each half-open range so masks may extend past the image.
+        // Saturating addition avoids overflow for rectangles with extreme coordinates.
         let x0 = clip(rect.x, width);
         let x1 = clip(rect.x.saturating_add(rect.width), width);
         let y0 = clip(rect.y, height);
         let y1 = clip(rect.y.saturating_add(rect.height), height);
         if x0 < x1 {
+            // Filling the same flag again is harmless when ignore regions overlap.
             for y in y0..y1 {
                 masked[y * stride + x0..y * stride + x1].fill(true);
             }

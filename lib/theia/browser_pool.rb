@@ -15,6 +15,8 @@ module Theia
     end
 
     def self.shutdown
+      # Detach the old pools under the registry lock, then close their browsers
+      # outside it so process cleanup cannot block a new pool from opening.
       pools = @lock.synchronize { @pools.values.tap { @pools.clear } }
       pools.each(&:close)
     end
@@ -33,14 +35,17 @@ module Theia
       session = slot.equal?(EMPTY) ? @factory.call : slot
       yield session.browser
     rescue Ferrum::DeadBrowserError
+      # Return an empty slot for a crashed browser so the next checkout can replace it.
       session&.close
       session = nil
       raise
     ensure
+      # A failed browser launch also returns capacity once checkout has taken a slot.
       checkin(session || EMPTY) if slot
     end
 
     def close
+      # Closing the queue wakes waiting callers and still allows draining idle sessions.
       @available.close
       while (session = @available.pop)
         session.close unless session.equal?(EMPTY)

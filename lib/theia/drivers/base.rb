@@ -4,6 +4,8 @@ module Theia
   module Drivers
     # Shared request and capture contracts for screenshot drivers.
     class Base
+      # regions and origin_x/origin_y share CSS document coordinates. The caller
+      # uses dpr (device pixel ratio) to translate them to bitmap coordinates.
       Capture = Data.define(:bytes, :url, :regions, :origin_x, :origin_y, :dpr)
       Request = Data.define(
         :url, :html, :device, :orientation, :full_page, :format, :quality, :freeze_animations,

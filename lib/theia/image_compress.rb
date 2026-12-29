@@ -5,6 +5,8 @@ module Theia
   module ImageCompress
     module_function
 
+    # A nil format preserves the detected input format. When provided,
+    # target_size_kb limits output in 1,024-byte units and raises if it cannot be met.
     def call(input, format: nil, quality: 75, compression_level: 6, strip_metadata: true, progressive: true,
              lossless: false, target_size_kb: nil)
       validate!(format, quality, compression_level, target_size_kb)

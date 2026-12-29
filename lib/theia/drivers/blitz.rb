@@ -12,6 +12,7 @@ module Theia
       }.freeze
 
       def capture(request)
+        # The native build exposes render_html only when it includes the Blitz feature.
         unless Native.respond_to?(:render_html)
           raise UnsupportedEngineError, 'Blitz requires THEIA_BLITZ=1 gem install theia --platform ruby'
         end
@@ -25,6 +26,7 @@ module Theia
 
         device = request.device
         bytes = Native.render_html(request.html, device.width, device.height, device.dpr, request.full_page)
+        # Static HTML starts at the document origin and supplies no selector-derived masks.
         Capture.new(bytes, nil, [], 0, 0, device.dpr)
       end
     end

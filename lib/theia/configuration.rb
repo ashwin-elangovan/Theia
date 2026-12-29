@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 module Theia
-  # Browser defaults shared by screenshot calls.
+  # Browser defaults shared by screenshot calls. CDP drivers use timeout in
+  # seconds for startup, checkout, and browser operations. pool_size limits
+  # concurrent checkouts for each distinct set of browser settings.
   class Configuration
     attr_accessor :screenshot_engine, :browser_path, :ws_url, :timeout, :pool_size, :browser_options
 

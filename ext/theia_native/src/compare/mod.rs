@@ -1,3 +1,6 @@
+//! Decode and align both images first so each algorithm sees the same pixel grid.
+//! Score the unmasked pixels on that grid, then render a PNG preview on request.
+
 mod ciede2000;
 mod phash;
 mod pixel;
@@ -9,11 +12,16 @@ use crate::mask::{self, Rect};
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder, RgbaImage};
 use rayon::prelude::*;
 
+/// Comparison algorithms use different units for their thresholds.
 #[derive(Clone, Copy)]
 pub enum Algorithm {
+    /// Minimum structural similarity on a scale of 0 to 1.
     Ssim,
+    /// Maximum per-pixel CIEDE2000 color difference in Delta E units.
     Ciede2000,
+    /// Per-pixel YIQ distance tolerance on a scale of 0 to 1.
     Pixel,
+    /// Minimum similarity between the two perceptual hashes on a scale of 0 to 1.
     Phash,
 }
 
@@ -28,13 +36,17 @@ pub struct Options {
 }
 
 pub struct Output {
+    /// Image similarity on a scale of 0 to 1.
     pub score: f64,
     pub passed: bool,
+    /// Pixels flagged as different. pHash returns `None` because it scores the pair as a whole.
     pub mismatched_pixels: Option<usize>,
+    /// Number of pixel positions outside the ignore regions, including anti-aliased pixels.
     pub total_pixels: usize,
     pub diff: Option<Vec<u8>>,
 }
 
+/// Two equally sized RGBA images with a shared row-major ignore mask.
 pub struct Pair {
     pub left: RgbaImage,
     pub right: RgbaImage,
@@ -45,6 +57,7 @@ pub struct Pair {
 #[derive(Clone, Copy)]
 enum PixelResult {
     Same,
+    /// Use the value as the opacity of the highlight in the diff preview.
     Different(f64),
     Antialiased,
 }
@@ -85,8 +98,11 @@ pub fn compare(left: &[u8], right: &[u8], options: Options) -> Result<Output, Na
         Algorithm::Pixel | Algorithm::Ciede2000 => {
             let different = mismatched_pixels.unwrap_or_default();
             let score = if total == 0 {
+                // A fully masked image has no eligible differences and passes with a perfect score.
                 1.0
             } else {
+                // For these algorithms the score is the fraction of pixels
+                // that stayed within tolerance or qualified for the AA exemption.
                 1.0 - different as f64 / total as f64
             };
             (score, different == 0)
@@ -119,6 +135,7 @@ fn diff_image(
         .zip(pair.right.as_raw().par_chunks_exact(4))
         .enumerate()
         .flat_map_iter(|(index, (left, right))| {
+            // Dim the baseline so the preview shows context behind the highlights.
             let gray = (luminance(left) * 0.4).round() as u8;
             let flag = match flags {
                 Some(flags) => flags[index],
@@ -159,6 +176,8 @@ fn visible(pixel: &[u8]) -> [f64; 3] {
 
 fn luminance(pixel: &[u8]) -> f64 {
     let [r, g, b] = visible(pixel);
+    // Use the rounded BT.601 luma weights wherever the algorithm needs a single
+    // brightness value. The pixel metric uses its own YIQ transform for color differences.
     0.299 * r + 0.587 * g + 0.114 * b
 }
 

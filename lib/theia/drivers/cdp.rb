@@ -67,6 +67,8 @@ module Theia
         rescue Ferrum::Error, IOError, SystemCallError
           nil
         ensure
+          # Ferrum manages its own Chrome process. Stop an external server here
+          # only when this driver launched it.
           process&.stop
         end
       end
@@ -82,6 +84,7 @@ module Theia
       end
 
       def capture(request)
+        # An element selector defines its own clip and takes precedence over full-page capture.
         full_page = request.full_page && !request.element_selector
         check_capability!(:supports_full_page, full_page)
         pool.with_browser do |browser|
@@ -116,6 +119,8 @@ module Theia
       end
 
       def pool
+        # Session identity includes launch and checkout settings. Otherwise, a
+        # later capture could inherit a browser or timeout from another request.
         key = [@engine, @path, @ws_url, @flags, @size, @timeout].freeze
         BrowserPool.fetch(key, size: @size, timeout: @timeout) { start_browser }
       end
@@ -189,6 +194,8 @@ module Theia
       def navigate(page, request)
         return page.go_to(request.url) unless request.html
 
+        # Obscura and Lightpanda can receive inline HTML through a data URL.
+        # Chrome can write the HTML directly into the existing frame.
         if %i[obscura lightpanda].include?(@engine)
           page.go_to("data:text/html;base64,#{Base64.strict_encode64(request.html)}")
         else
@@ -211,10 +218,13 @@ module Theia
       end
 
       def prepare_navigation(page, request)
+        # Install headers and cookies before navigation so they apply to the first HTTP request.
         page.headers.set(request.headers) unless request.headers.empty?
         return if request.cookies.empty?
 
         cookies = request.cookies.map do |cookie|
+          # CDP expects names such as httpOnly. Use the request URL as the
+          # cookie's scope when the caller supplies neither a URL nor a domain.
           values = cookie.transform_keys { |key| key.to_s.gsub(/_([a-z])/) { Regexp.last_match(1).upcase }.to_sym }
           values[:url] = request.url if request.url && !values[:url] && !values[:domain]
           values
@@ -223,6 +233,7 @@ module Theia
       end
 
       def wait_for_selector(page, selector)
+        # The selector wait ends as soon as a matching node exists in the DOM.
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @timeout
         until page.evaluate('document.querySelector(arguments[0]) !== null', selector)
           if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
@@ -253,6 +264,7 @@ module Theia
         return unless full_page
 
         metrics = page.command('Page.getLayoutMetrics')
+        # Prefer the explicit CSS geometry and support engines that expose only contentSize.
         size = metrics.fetch('cssContentSize') { metrics.fetch('contentSize') }
         { x: 0, y: 0, width: size.fetch('width'), height: size.fetch('height'), scale: 1 }
       end

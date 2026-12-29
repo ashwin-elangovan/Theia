@@ -55,6 +55,8 @@ module Theia
     end
 
     def result(capture, request, engine)
+      # Read the actual bitmap dimensions and format from the driver's bytes.
+      # Some drivers return a PNG for the native encoder to convert.
       width, height, format = Native.dimensions(capture.bytes)
       bytes = if format == request.format
                 capture.bytes.freeze
@@ -70,6 +72,8 @@ module Theia
       capture.regions.filter_map do |x, y, w, h|
         next unless w.positive? && h.positive?
 
+        # Subtract the crop origin in CSS pixels before applying the device pixel ratio.
+        # For example, page x=120 with a crop at x=100 and a ratio of 2 maps to bitmap x=40.
         left, right = pixel_bounds(x - capture.origin_x, w, capture.dpr, width)
         top, bottom = pixel_bounds(y - capture.origin_y, h, capture.dpr, height)
         next unless right > left && bottom > top

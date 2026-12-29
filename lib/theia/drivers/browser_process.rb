@@ -21,6 +21,8 @@ module Theia
       end
 
       def start
+        # Ask the OS for an ephemeral loopback port, then release it for the
+        # child. Connect only after the child has started listening.
         port = TCPServer.open('127.0.0.1', 0) { |socket| socket.local_address.ip_port }
         argv = [@executable, 'serve', '--port', port.to_s, '--host', '127.0.0.1']
         @pid = Process.spawn(*argv, in: File::NULL, out: File::NULL, err: File::NULL)
@@ -37,6 +39,7 @@ module Theia
       def stop
         return unless @pid
 
+        # Give the server a grace period to exit, then reap it even if it needs SIGKILL.
         Process.kill('TERM', @pid)
         Timeout.timeout(2) { Process.wait(@pid) }
       rescue Timeout::Error
@@ -51,6 +54,7 @@ module Theia
       private
 
       def wait_for_port(port)
+        # Use a monotonic clock so a wall-clock adjustment cannot change the timeout.
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @timeout
         loop do
           if Process.waitpid(@pid, Process::WNOHANG)

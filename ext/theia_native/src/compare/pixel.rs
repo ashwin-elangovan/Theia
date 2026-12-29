@@ -12,6 +12,7 @@ pub fn compare(pair: &Pair, threshold: f64, include_aa: bool) -> Vec<PixelResult
         .zip(pair.right.as_raw().par_chunks_exact(4))
         .enumerate()
         .map(|(index, (left, right))| {
+            // Only inspect the surrounding pixels once a change exceeds the tolerance.
             if pair.mask[index] || left == right || distance(left, right) <= max_delta {
                 return PixelResult::Same;
             }
@@ -32,6 +33,7 @@ pub fn compare(pair: &Pair, threshold: f64, include_aa: bool) -> Vec<PixelResult
 fn distance(left: &[u8], right: &[u8]) -> f64 {
     let [r1, g1, b1] = visible(left);
     let [r2, g2, b2] = visible(right);
+    // Transform the signed channel differences after compositing both pixels.
     let (r, g, b) = (r1 - r2, g1 - g2, b1 - b2);
     // Use the YIQ transform from Kotsarenko and Ramos (2010). Y is luma
     // (perceived brightness), while I and Q describe two axes of color difference.
@@ -84,6 +86,7 @@ fn antialiased(image: &RgbaImage, other: &RgbaImage, mask: &[bool], x: u32, y: u
 
 fn on_flat_region(image: &RgbaImage, mask: &[bool], x: u32, y: u32) -> bool {
     let center = image.get_pixel(x, y);
+    // Three identical neighbors are enough to treat this position as part of a solid patch.
     neighbors(image, x, y)
         .filter(|&(nx, ny)| !masked(image, mask, nx, ny) && image.get_pixel(nx, ny) == center)
         .take(3)

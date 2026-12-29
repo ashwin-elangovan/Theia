@@ -18,10 +18,12 @@ fn version() -> Result<&'static str, Error> {
 }
 
 fn owned_bytes(string: RString) -> Vec<u8> {
-    // Copy while holding the GVL. The worker must not borrow Ruby's storage.
+    // Take a snapshot while the GVL protects the Ruby string. Other Ruby threads
+    // can modify the original string while the worker reads this independent copy.
     unsafe { string.as_slice() }.to_vec()
 }
 
+// ImageCompress receives [encoded_bytes, output_format].
 #[allow(clippy::too_many_arguments)]
 fn encode(
     input: RString,
@@ -115,6 +117,7 @@ fn diff(
     let (left, right) = (owned_bytes(left), owned_bytes(right));
     let output = gvl::without_gvl(move || compare::compare(&left, &right, options))
         .map_err(error::into_ruby)?;
+    // ImageCompare unpacks [passed, score, mismatches, total_pixels, diff_bytes].
     let result = RArray::with_capacity(5);
     result.push(output.passed)?;
     result.push(output.score)?;
@@ -124,6 +127,7 @@ fn diff(
     Ok(result)
 }
 
+// Screenshot uses [width, height, format] to interpret the driver's encoded bytes.
 fn dimensions(input: RString) -> Result<RArray, Error> {
     let bytes = owned_bytes(input);
     let (width, height, format) =

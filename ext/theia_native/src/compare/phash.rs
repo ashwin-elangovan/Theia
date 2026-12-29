@@ -34,6 +34,7 @@ fn hash(image: &RgbaImage, mask: &[bool]) -> Result<u64, NativeError> {
             }
         })
         .collect();
+    // A fixed 32x32 grid gives the transform the same frequency bins for each image.
     let resized = loader::resize(
         &gray,
         image.width(),
@@ -69,6 +70,8 @@ fn hash(image: &RgbaImage, mask: &[bool]) -> Result<u64, NativeError> {
     let mut sorted = coefficients.clone();
     sorted.sort_unstable_by(f64::total_cmp);
     let median = sorted[sorted.len() / 2];
+    // Set one bit per coefficient above the median. Use the original spatial
+    // frequency order so the same bit describes the same feature in both images.
     Ok(coefficients
         .iter()
         .enumerate()

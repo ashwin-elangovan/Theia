@@ -4,6 +4,8 @@ use rayon::prelude::*;
 const RADIUS: usize = 5;
 const KERNEL_SIZE: usize = 2 * RADIUS + 1;
 
+/// Average local agreement in brightness, contrast, and structure. Also flag
+/// individual windows below the threshold so they can be shown in the preview.
 pub fn compare(pair: &Pair, threshold: f64) -> (f64, Vec<PixelResult>) {
     if pair.total == 0 || pair.left == pair.right {
         return (1.0, vec![PixelResult::Same; pair.mask.len()]);
@@ -92,8 +94,11 @@ fn similarity([weight, a, b, aa, bb, ab]: [f64; 6]) -> f64 {
     const C2: f64 = 58.5225;
     // Divide by the remaining weight to recover the means and moments after masking.
     let (a, b) = (a / weight, b / weight);
+    // Variance is the mean of the squares minus the square of the mean.
+    // Roundoff can make the difference slightly negative in a flat window.
     let var_a = (aa / weight - a * a).max(0.0);
     let var_b = (bb / weight - b * b).max(0.0);
+    // Covariance records whether brightness changes in both windows move together.
     let covariance = ab / weight - a * b;
     let score = (2.0 * a * b + C1) * (2.0 * covariance + C2)
         / ((a * a + b * b + C1) * (var_a + var_b + C2));

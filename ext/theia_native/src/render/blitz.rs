@@ -31,6 +31,7 @@ pub fn render(
         ..Default::default()
     };
     let mut document = HtmlDocument::from_html(html, config);
+    // Resolve styles and layout before reading geometry or painting the page.
     document.resolve(0.0);
 
     // Lay out the page at the requested viewport size, then grow the bitmap
@@ -57,7 +58,8 @@ pub fn render(
         |scene| blitz_paint::paint_scene(scene, &document, scale, width, height),
         &mut pixels,
     );
-    // Vello's framebuffer uses premultiplied RGBA; PNG stores straight alpha.
+    // Vello stores color already multiplied by alpha. Undo that multiplication
+    // for partially transparent pixels because PNG stores color and alpha separately.
     for pixel in pixels.chunks_exact_mut(4) {
         let alpha = u32::from(pixel[3]);
         if alpha > 0 && alpha < 255 {
@@ -74,6 +76,8 @@ pub fn render(
 }
 
 fn validate_size(width: u32, height: u32) -> Result<(), NativeError> {
+    // Vello takes 16-bit dimensions. At four bytes per pixel, the area cap
+    // also caps the raw RGBA buffer at 512 MiB.
     if width == 0
         || height == 0
         || width > u16::MAX.into()

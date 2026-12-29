@@ -5,6 +5,8 @@ use jpeg_encoder::{ColorType, Encoder};
 use rayon::prelude::*;
 
 pub fn encode(image: &LoadedImage, quality: u8, progressive: bool) -> Result<Vec<u8>, NativeError> {
+    // JPEG stores dimensions as 16-bit values. Reject oversized input before
+    // allocating the RGB buffer or passing dimensions to the encoder.
     let width = u16::try_from(image.pixels.width()).map_err(encode_error)?;
     let height = u16::try_from(image.pixels.height()).map_err(encode_error)?;
     // JPEG has no alpha channel. Blend against white and add 127 to round the

@@ -17,6 +17,8 @@ pub enum NativeError {
     Compression(String),
 }
 
+/// Resolve the exception classes defined in `lib/theia/errors.rb`. Call after
+/// the worker returns and Ruby holds the VM lock, since `eval` uses Ruby's API.
 pub fn into_ruby(error: NativeError) -> Error {
     let name = match error {
         NativeError::Worker => "Error",

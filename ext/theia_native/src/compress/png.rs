@@ -19,6 +19,8 @@ pub fn encode(
         return oxipng::optimize_from_memory(source, &png_options).map_err(encode_error);
     }
 
+    // For conversions into PNG, start from decoded RGBA and attach any metadata
+    // the loader retained for the encoder.
     let mut png = RawImage::new(
         image.pixels.width(),
         image.pixels.height(),

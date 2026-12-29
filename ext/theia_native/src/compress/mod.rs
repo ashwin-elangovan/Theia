@@ -7,12 +7,17 @@ use crate::error::NativeError;
 use crate::loader::{self, Format};
 
 pub struct Options {
+    /// Use the detected input format when the caller leaves the output format unset.
     pub format: Option<Format>,
+    /// Encoder quality on a 1 to 100 scale. PNG uses `compression_level`.
     pub quality: u8,
+    /// Preset for the lossless PNG optimizer.
     pub compression_level: u8,
     pub strip_metadata: bool,
+    /// Write JPEG in multiple scans so a viewer can show it while it downloads.
     pub progressive: bool,
     pub lossless: bool,
+    /// Maximum output size in units of 1,024 bytes.
     pub target_size_kb: Option<u64>,
 }
 
@@ -23,6 +28,7 @@ pub fn compress(bytes: &[u8], options: Options) -> Result<(Vec<u8>, Format), Nat
         ));
     }
 
+    // Decode once so a size-budget search can reuse the same pixels for every attempt.
     let image = loader::load(bytes, !options.strip_metadata)?;
     let format = options.format.unwrap_or(image.format);
     if options.lossless && matches!(format, Format::Jpeg | Format::Avif) {

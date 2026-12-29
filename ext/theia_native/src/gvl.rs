@@ -4,6 +4,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
 struct Work<F, T> {
+    // The C callback takes this closure once and writes its result back here.
     function: Option<F>,
     result: Option<Result<T, NativeError>>,
 }
@@ -22,9 +23,12 @@ where
         }))
         .unwrap_or(Err(NativeError::Worker)),
     );
+    // The typed result lives in Work, so the callback has no pointer to return to Ruby.
     ptr::null_mut()
 }
 
+/// Run native work while Ruby threads can continue. The closure and the result
+/// use Rust-owned data and the closure leaves Ruby API calls to its caller.
 pub fn without_gvl<F, T>(function: F) -> Result<T, NativeError>
 where
     F: FnOnce() -> Result<T, NativeError> + Send,

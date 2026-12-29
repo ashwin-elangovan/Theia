@@ -9,6 +9,7 @@ fn lab(pixel: &[u8]) -> Lab<palette::white_point::D65, f64> {
     Srgb::new(r, g, b).into_color()
 }
 
+/// Evaluate the inclusive Delta E tolerance for each unmasked pixel.
 pub fn compare(pair: &Pair, threshold: f64) -> Vec<PixelResult> {
     pair.left
         .as_raw()

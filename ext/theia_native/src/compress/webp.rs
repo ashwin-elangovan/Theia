@@ -8,6 +8,7 @@ pub fn encode(image: &LoadedImage, quality: u8, lossless: bool) -> Result<Vec<u8
     );
     encoder
         .encode_simple(lossless, f32::from(quality))
+        // Copy the bytes before the encoder's buffer is released by WebPFree.
         .map(|data| data.to_vec())
         .map_err(|error| NativeError::Compression(format!("WebP encoder: {error:?}")))
 }
