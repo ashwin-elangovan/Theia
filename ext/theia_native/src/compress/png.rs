@@ -10,10 +10,12 @@ pub fn encode(
 ) -> Result<Vec<u8>, NativeError> {
     let mut png_options = oxipng::Options::from_preset(options.compression_level);
     if options.strip_metadata {
+        // Emit the stripped PNG even when the optimizer finds no size savings.
         png_options.strip = StripChunks::Safe;
         png_options.force = true;
     }
     if image.format == Format::Png {
+        // Optimize the original PNG so it needn't round-trip through 8-bit RGBA.
         return oxipng::optimize_from_memory(source, &png_options).map_err(encode_error);
     }
 

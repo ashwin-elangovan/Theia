@@ -14,10 +14,14 @@ pub fn compare(pair: &Pair) -> Result<f64, NativeError> {
         || hash(&pair.left, &pair.mask),
         || hash(&pair.right, &pair.mask),
     );
+    // XOR marks coefficients that fell on different sides of their image's median.
+    // Normalize the number of differing bits by the 64-bit storage width.
     Ok(1.0 - f64::from((left? ^ right?).count_ones()) / 64.0)
 }
 
 fn hash(image: &RgbaImage, mask: &[bool]) -> Result<u64, NativeError> {
+    // Fill masked positions with the same gray value in both images so their
+    // original content cannot affect the hash when the image is resized.
     let gray: Vec<_> = image
         .as_raw()
         .chunks_exact(4)
@@ -44,6 +48,8 @@ fn hash(image: &RgbaImage, mask: &[bool]) -> Result<u64, NativeError> {
     for row in data.chunks_exact_mut(SIZE) {
         dct.process_dct2(row);
     }
+    // The 2D cosine transform needs both row and column passes. Only the first
+    // eight columns contribute to the low-frequency block we use.
     for x in 0..8 {
         let mut column: Vec<_> = (0..SIZE).map(|y| data[y * SIZE + x]).collect();
         dct.process_dct2(&mut column);
@@ -51,6 +57,8 @@ fn hash(image: &RgbaImage, mask: &[bool]) -> Result<u64, NativeError> {
             data[y * SIZE + x] = column[y];
         }
     }
+    // Slow changes in brightness capture the overall layout. Skip the DC term,
+    // which holds the average brightness, and encode 63 coefficients as bits.
     let coefficients: Vec<_> = data
         .chunks_exact(SIZE)
         .take(8)

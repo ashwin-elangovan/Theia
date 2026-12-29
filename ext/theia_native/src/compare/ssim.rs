@@ -10,10 +10,14 @@ pub fn compare(pair: &Pair, threshold: f64) -> (f64, Vec<PixelResult>) {
     }
     let width = pair.left.width() as usize;
     let height = pair.left.height() as usize;
+    // SSIM uses an 11x11 Gaussian window with a standard deviation of 1.5 pixels.
+    // A horizontal pass followed by a vertical pass applies the same weights.
     let kernel: [f64; KERNEL_SIZE] = std::array::from_fn(|index| {
         let distance = index as f64 - RADIUS as f64;
         (-distance * distance / (2.0 * 1.5 * 1.5)).exp()
     });
+    // Carry the sample weight, brightnesses, squares, and product through both
+    // passes. A masked pixel has zero weight, even in its neighbors' windows.
     let samples: Vec<_> = pair
         .left
         .as_raw()
@@ -64,6 +68,7 @@ pub fn compare(pair: &Pair, threshold: f64) -> (f64, Vec<PixelResult>) {
 }
 
 fn coordinate(position: usize, offset: usize, length: usize) -> usize {
+    // Extend the edge pixel when the Gaussian window reaches outside the image.
     (position + offset).saturating_sub(RADIUS).min(length - 1)
 }
 
@@ -81,14 +86,18 @@ fn weighted<'a>(
 }
 
 fn similarity([weight, a, b, aa, bb, ab]: [f64; 6]) -> f64 {
+    // SSIM's (0.01 * 255)^2 and (0.03 * 255)^2 keep the brightness and
+    // contrast terms well-defined for dark or flat windows.
     const C1: f64 = 6.5025;
     const C2: f64 = 58.5225;
+    // Divide by the remaining weight to recover the means and moments after masking.
     let (a, b) = (a / weight, b / weight);
     let var_a = (aa / weight - a * a).max(0.0);
     let var_b = (bb / weight - b * b).max(0.0);
     let covariance = ab / weight - a * b;
     let score = (2.0 * a * b + C1) * (2.0 * covariance + C2)
         / ((a * a + b * b + C1) * (var_a + var_b + C2));
+    // Snap tiny rounding errors near 1.0 to an exact match for strict comparisons.
     if (1.0 - score).abs() < 1e-10 {
         1.0
     } else {

@@ -3,6 +3,8 @@ use image::RgbaImage;
 use rayon::prelude::*;
 
 pub fn compare(pair: &Pair, threshold: f64, include_aa: bool) -> Vec<PixelResult> {
+    // 35,215 is the rounded maximum squared YIQ distance for two 8-bit RGB pixels.
+    // Square the normalized tolerance because distance() returns a squared distance.
     let max_delta = 35215.0 * threshold * threshold;
     pair.left
         .as_raw()
@@ -31,9 +33,13 @@ fn distance(left: &[u8], right: &[u8]) -> f64 {
     let [r1, g1, b1] = visible(left);
     let [r2, g2, b2] = visible(right);
     let (r, g, b) = (r1 - r2, g1 - g2, b1 - b2);
+    // Use the YIQ transform from Kotsarenko and Ramos (2010). Y is luma
+    // (perceived brightness), while I and Q describe two axes of color difference.
     let y = 0.29889531 * r + 0.58662247 * g + 0.11448223 * b;
     let i = 0.59597799 * r - 0.27417610 * g - 0.32180189 * b;
     let q = 0.21147017 * r - 0.52261711 * g + 0.31114694 * b;
+    // The metric weights luma most and squares each component so changes in
+    // opposite directions still contribute to the distance.
     0.5053 * y * y + 0.299 * i * i + 0.1957 * q * q
 }
 
@@ -65,6 +71,8 @@ fn antialiased(image: &RgbaImage, other: &RgbaImage, mask: &[bool], x: u32, y: u
         }
     }
 
+    // A smoothed edge has a mix of lighter and darker neighbors. Require one
+    // extreme to sit in a flat patch in both images before ignoring the change.
     equal < 3
         && darkest.is_some()
         && brightest.is_some()

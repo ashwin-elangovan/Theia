@@ -79,6 +79,7 @@ module Theia
     end
 
     def pixel_bounds(start, length, dpr, limit)
+      # Round outward to include partially covered pixels, then clip to the bitmap.
       [(start * dpr).floor.clamp(0, limit), ((start + length) * dpr).ceil.clamp(0, limit)]
     end
   end

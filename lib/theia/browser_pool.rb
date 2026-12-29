@@ -5,6 +5,7 @@ require 'ferrum'
 module Theia
   # Lends one browser per capture and reclaims idle browsers at shutdown.
   class BrowserPool
+    # An empty slot reserves capacity. Start the browser on its first checkout.
     EMPTY = Object.new.freeze
     @pools = {}
     @lock = Mutex.new
@@ -51,6 +52,7 @@ module Theia
     def checkin(session)
       @available.push(session)
     rescue ClosedQueueError
+      # A capture can finish after shutdown has drained the idle sessions.
       session.close unless session.equal?(EMPTY)
     end
   end

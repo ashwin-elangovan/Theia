@@ -17,6 +17,7 @@ pub fn render(
     if !scale.is_finite() || scale <= 0.0 {
         return Err(NativeError::Configuration("invalid device scale".into()));
     }
+    // The request is in CSS pixels. The viewport and bitmap use physical pixels.
     let width = (f64::from(width) * scale).ceil() as u32;
     let height = (f64::from(height) * scale).ceil() as u32;
     validate_size(width, height)?;
@@ -32,6 +33,8 @@ pub fn render(
     let mut document = HtmlDocument::from_html(html, config);
     document.resolve(0.0);
 
+    // Lay out the page at the requested viewport size, then grow the bitmap
+    // to fit overflowing content without changing the layout.
     let (width, height) = if full_page {
         let layout = document.root_element().final_layout;
         (

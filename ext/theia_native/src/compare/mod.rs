@@ -78,6 +78,8 @@ pub fn compare(left: &[u8], right: &[u8], options: Options) -> Result<Output, Na
             .filter(|flag| matches!(flag, PixelResult::Different(_)))
             .count()
     });
+    // SSIM and pHash set a minimum score for the image. Pixel and CIEDE2000
+    // set a tolerance per pixel and pass when every included pixel meets it.
     let (score, passed) = match options.algorithm {
         Algorithm::Ssim | Algorithm::Phash => (score, score >= options.threshold),
         Algorithm::Pixel | Algorithm::Ciede2000 => {
@@ -120,6 +122,8 @@ fn diff_image(
             let gray = (luminance(left) * 0.4).round() as u8;
             let flag = match flags {
                 Some(flags) => flags[index],
+                // pHash gives a single score for the image pair. The preview
+                // marks raw RGBA changes when there are no per-pixel results.
                 None if !pair.mask[index] && left != right => PixelResult::Different(1.0),
                 None => PixelResult::Same,
             };
@@ -147,6 +151,8 @@ fn diff_image(
 }
 
 fn visible(pixel: &[u8]) -> [f64; 3] {
+    // Compare each pixel as if it were composited over white. RGB values stored
+    // under a fully transparent pixel then contribute zero to the difference.
     let alpha = f64::from(pixel[3]) / 255.0;
     [pixel[0], pixel[1], pixel[2]].map(|channel| f64::from(channel) * alpha + 255.0 * (1.0 - alpha))
 }

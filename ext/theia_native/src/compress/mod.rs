@@ -47,6 +47,7 @@ pub fn compress(bytes: &[u8], options: Options) -> Result<(Vec<u8>, Format), Nat
             }
         }
     };
+    // PNG and lossless WebP are encoded once, so enforce the byte budget here too.
     if let Some(target) = options.target_size_kb {
         if output.len() as u64 > target.saturating_mul(1024) {
             return Err(target_error(target));
@@ -60,6 +61,9 @@ fn fit_target(
     target: u64,
 ) -> Result<Vec<u8>, NativeError> {
     let budget = target.saturating_mul(1024);
+    // Try quality 95 first. Then use up to four binary-search probes, assuming
+    // higher quality generally makes larger files. Keep the best encode found
+    // within the budget and fall back to quality 20 if none of the probes fit.
     let maximum = encode(95)?;
     if maximum.len() as u64 <= budget {
         return Ok(maximum);

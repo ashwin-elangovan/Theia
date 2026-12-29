@@ -61,6 +61,8 @@ fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, NativeError> {
 
 pub fn dimensions(bytes: &[u8]) -> Result<(u32, u32, Format), NativeError> {
     let format = detect_format(bytes)?;
+    // Use the header-only dimensions API when available. The AVIF path
+    // gets dimensions from the decoded frame.
     let (width, height) = if format == Format::Avif {
         decode_avif(bytes)?.dimensions()
     } else {
@@ -105,6 +107,7 @@ fn decode_avif(bytes: &[u8]) -> Result<RgbaImage, NativeError> {
     let decoded = Decoder::from_avif(bytes)
         .and_then(Decoder::to_image)
         .map_err(load_error)?;
+    // Normalize the decoder's 16-bit samples to the shared 8-bit RGBA buffer.
     let samples = |value: u16| (value >> 8) as u8;
 
     macro_rules! rgba {
@@ -166,6 +169,8 @@ pub fn align(
             right_height,
         )),
         MismatchStrategy::Pad => {
+            // Keep both images at their original scale and anchor their top-left
+            // pixels to the same spot. New space is transparent.
             let width = width.max(right_width);
             let height = height.max(right_height);
             let extend = |source: &RgbaImage| {
@@ -181,6 +186,7 @@ pub fn align(
             Ok((extend(&left), extend(&right)))
         }
         MismatchStrategy::Resize => {
+            // Keep the baseline's pixel grid for both the diff and mask coordinates.
             let output = resize(
                 right.as_raw(),
                 right_width,

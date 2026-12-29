@@ -1,3 +1,7 @@
+//! Ruby bindings for the image and rendering routines. Convert Ruby arguments to
+//! owned Rust data before releasing the global VM lock (GVL), then build Ruby
+//! results after Ruby reacquires the lock.
+
 mod compare;
 mod compress;
 mod error;
@@ -84,6 +88,8 @@ fn diff(
             ))))
         }
     };
+    // ImageCompare passes each mask as [x, y, width, height] and the display
+    // options as [generate_diff, include_aa, [red, green, blue]].
     let regions = (0..regions.len())
         .map(|index| {
             let region: RArray = regions.entry(index as isize)?;

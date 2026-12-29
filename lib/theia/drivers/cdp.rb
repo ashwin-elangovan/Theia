@@ -85,6 +85,7 @@ module Theia
         full_page = request.full_page && !request.element_selector
         check_capability!(:supports_full_page, full_page)
         pool.with_browser do |browser|
+          # Reuse the process while giving each capture its own page and cookies.
           context = browser.contexts.create
           capture_page(create_page(browser, context), request, full_page: full_page)
         ensure
@@ -177,6 +178,8 @@ module Theia
         geometry = page.evaluate('[window.scrollX, window.scrollY, window.devicePixelRatio]')
         regions = request.ignore_selectors.empty? ? [] : page.evaluate_func(IGNORED_RECTS, request.ignore_selectors)
         bytes = capture_bytes(page, request, clip)
+        # Ignored rectangles use document coordinates. Record where the bitmap
+        # starts in that same space, whether it's a viewport or a supplied clip.
         x, y, dpr = geometry
         x, y = clip.values_at(:x, :y) if clip
         url = page.evaluate('window.location.href') if request.url
@@ -255,6 +258,7 @@ module Theia
       end
 
       def capture_bytes(page, request, clip)
+        # PNG is the lossless intermediate for formats Theia encodes in Rust.
         format = request.format == :jpeg ? 'jpeg' : 'png'
         options = { format: format }
         options[:quality] = request.quality if format == 'jpeg'

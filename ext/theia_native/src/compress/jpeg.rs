@@ -7,6 +7,8 @@ use rayon::prelude::*;
 pub fn encode(image: &LoadedImage, quality: u8, progressive: bool) -> Result<Vec<u8>, NativeError> {
     let width = u16::try_from(image.pixels.width()).map_err(encode_error)?;
     let height = u16::try_from(image.pixels.height()).map_err(encode_error)?;
+    // JPEG has no alpha channel. Blend against white and add 127 to round the
+    // integer division by 255 to the nearest channel value.
     let rgb: Vec<_> = image
         .pixels
         .as_raw()
@@ -25,6 +27,7 @@ pub fn encode(image: &LoadedImage, quality: u8, progressive: bool) -> Result<Vec
         encoder.add_icc_profile(icc).map_err(encode_error)?;
     }
     if let Some(exif) = &image.metadata.exif {
+        // APP1 expects the Exif identifier before the metadata bytes.
         let mut payload = b"Exif\0\0".to_vec();
         payload.extend(exif);
         encoder.add_app_segment(1, &payload).map_err(encode_error)?;

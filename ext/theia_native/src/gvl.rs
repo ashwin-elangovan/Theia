@@ -14,6 +14,7 @@ where
 {
     // Ruby calls this synchronously with the pointer passed by without_gvl.
     let work = unsafe { &mut *data.cast::<Work<F, T>>() };
+    // Convert a Rust panic into a worker error so it cannot unwind through Ruby's C API.
     work.result = Some(
         catch_unwind(AssertUnwindSafe(|| {
             let function = work.function.take().ok_or(NativeError::Worker)?;
@@ -44,5 +45,6 @@ where
             ptr::null_mut(),
         );
     }
+    // Ruby can skip the callback when an interrupt is already pending.
     work.result.unwrap_or(Err(NativeError::Worker))
 }
