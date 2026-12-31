@@ -10,25 +10,22 @@ module Theia
     module_function
 
     def call(url = nil, html: nil, engine: nil, ws_url: nil, device: :desktop, orientation: :portrait,
+             viewport: nil, device_scale_factor: nil, mobile: nil,
              full_page: false, format: :png, quality: 85, freeze_animations: true, wait_for_network_idle: false,
              wait_for_selector: nil, wait: 0, wait_for_images: false, element_selector: nil,
              ignore_selectors: [], headers: {}, cookies: [])
       validate_target!(url, html)
-      unless wait.is_a?(Numeric) && wait.real? && wait.finite? && wait >= 0
-        raise ConfigurationError, 'wait must be a finite, non-negative number of seconds'
-      end
-
       configuration = Theia.configuration
       engine = (engine || configuration.screenshot_engine).to_s.to_sym
       orientation = orientation.to_s.to_sym
       format = format.to_s.to_sym
-      raise UnsupportedFormatError, "Unsupported screenshot format: #{format}" unless FORMATS.include?(format)
-      unless quality.is_a?(Integer) && (1..100).cover?(quality)
-        raise ConfigurationError, 'quality must be an integer in 1..100'
-      end
+      validate_options!(format, quality, wait)
+      profile = Devices.fetch(
+        device, orientation, viewport: viewport, device_scale_factor: device_scale_factor, mobile: mobile
+      )
 
       request = Drivers::Base::Request.new(
-        url: url, html: html, device: Devices.fetch(device, orientation), orientation: orientation,
+        url: url, html: html, device: profile, orientation: orientation,
         full_page: full_page, format: format, quality: quality, freeze_animations: freeze_animations,
         wait_for_network_idle: wait_for_network_idle, wait_for_selector: wait_for_selector,
         wait: wait, wait_for_images: wait_for_images,
@@ -37,6 +34,16 @@ module Theia
       )
       capture = driver_for(engine, configuration, ws_url).capture(request)
       result(capture, request, engine)
+    end
+
+    def validate_options!(format, quality, wait)
+      raise UnsupportedFormatError, "Unsupported screenshot format: #{format}" unless FORMATS.include?(format)
+      unless quality.is_a?(Integer) && (1..100).cover?(quality)
+        raise ConfigurationError, 'quality must be an integer in 1..100'
+      end
+      return if wait.is_a?(Numeric) && wait.real? && wait.finite? && wait >= 0
+
+      raise ConfigurationError, 'wait must be a finite, non-negative number of seconds'
     end
 
     def driver_for(engine, configuration, ws_url)

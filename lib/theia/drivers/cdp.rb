@@ -249,9 +249,7 @@ module Theia
         page.command('Emulation.setDeviceMetricsOverride',
                      width: device.width, height: device.height, deviceScaleFactor: device.dpr,
                      mobile: device.mobile, screenOrientation: screen)
-        return unless device.user_agent
-
-        page.command('Network.setUserAgentOverride', userAgent: device.user_agent)
+        page.command('Network.setUserAgentOverride', userAgent: device.user_agent) if device.user_agent
         page.command('Emulation.setTouchEmulationEnabled', enabled: true) if device.mobile
       end
 

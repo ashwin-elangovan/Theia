@@ -38,8 +38,7 @@ module Theia
         p.on('--html FILE', 'Capture a local HTML file; use - for standard input') { |v| options[:html_path] = v }
         p.on('--engine ENGINE') { |v| options[:engine] = v }
         p.on('--ws-url URL') { |v| options[:ws_url] = v }
-        p.on('--device DEVICE') { |v| options[:device] = v }
-        p.on('--orientation ORIENTATION') { |v| options[:orientation] = v }
+        device_options(p, options)
         p.on('--full-page') { options[:full_page] = true }
         p.on('--element SELECTOR') { |v| options[:element_selector] = v }
         p.on('--wait SECONDS', Float) { |v| options[:wait] = v }
@@ -102,6 +101,16 @@ module Theia
     end
 
     private
+
+    def device_options(parser, options)
+      parser.on('--device DEVICE', Devices::PRESETS.keys.join(', ')) { |v| options[:device] = v }
+      parser.on('--orientation ORIENTATION') { |v| options[:orientation] = v }
+      parser.on('--viewport WIDTHxHEIGHT', /\A(\d+)x(\d+)\z/i) do |_, width, height|
+        options[:viewport] = { width: width.to_i, height: height.to_i }
+      end
+      parser.on('--device-scale-factor NUMBER', Float) { |v| options[:device_scale_factor] = v }
+      parser.on('--[no-]mobile') { |v| options[:mobile] = v }
+    end
 
     def format_options(parser, options)
       parser.on('--format FORMAT') { |v| options[:format] = v }

@@ -42,9 +42,39 @@ shot = Theia.screenshot(
 shot.save('screenshot.webp')
 ```
 
-Theia reuses browser processes and opens a separate browser context for each capture. Use `Theia.shutdown!` to close the pool explicitly. `orientation: :landscape` swaps the preset dimensions. Pass `element_selector:` for an element capture, or `full_page: true` for the document. An element selector takes precedence when both are supplied. Captures support custom `headers:`, `cookies:`, and PNG, JPEG, WebP, and AVIF output. The returned `ignored_regions` use coordinates in the captured image, including the device pixel ratio and crop offset.
+Theia reuses browser processes and opens a separate browser context for each capture. Use `Theia.shutdown!` to close the pool explicitly. A screenshot captures the viewport by default. Pass `element_selector:` for an element capture, or `full_page: true` for the document. An element selector takes precedence when both are supplied. Captures support custom `headers:`, `cookies:`, and PNG, JPEG, WebP, and AVIF output. The returned `ignored_regions` use coordinates in the captured image, including the device pixel ratio and crop offset.
 
 For delayed content, use `wait: 1.5` to pause for 1.5 seconds after navigation and any network or selector waits. With `wait_for_images: true`, full-page captures scroll through the initial document once and restore the scroll position to trigger lazy loading. The browser requests eager loading and waits for the main document's image decoding attempts to finish, including failures. The defaults are `wait: 0` and `wait_for_images: false`. The CLI accepts `--wait 1.5 --wait-for-images`.
+
+### Devices and viewports
+
+| Device | CSS viewport | Pixel ratio | Mobile layout and touch |
+| --- | --- | --- | --- |
+| `:desktop` (default) | 1440 × 900 | 1 | No |
+| `:desktop_hd` | 1920 × 1080 | 1 | No |
+| `:mobile` | 390 × 844 | 3 | Yes |
+| `:tablet` | 768 × 1024 | 2 | Yes |
+| `:iphone` | 430 × 932 | 3 | Yes |
+| `:android` | 360 × 800 | 3 | Yes |
+| `:iphone_15_pro` | 393 × 852 | 3 | Yes |
+| `:pixel_8` | 412 × 915 | 2.625 | Yes |
+| `:ipad_pro` | 1024 × 1366 | 2 | Yes |
+
+Override any preset with `viewport:` (positive integer width and height in CSS pixels), `device_scale_factor:` (a positive number), or `mobile:` (true or false). Theia applies the overrides before swapping width and height for `orientation: :landscape`. The desktop, mobile and tablet presets use the browser's own user agent. Platform and model presets set a user agent independently of the mobile flag.
+
+```ruby
+shot = Theia.screenshot(
+  'https://example.com',
+  viewport: { width: 430, height: 932 },
+  device_scale_factor: 3,
+  mobile: true
+)
+shot.save('mobile.png') # 1290 × 2796 pixels
+```
+
+The equivalent CLI command is `theia screenshot --viewport 430x932 --device-scale-factor 3 --mobile https://example.com mobile.png`. Use `--no-mobile` to turn off mobile emulation for a preset.
+
+### Screenshot engines
 
 | Engine | Source | Typical use |
 | --- | --- | --- |

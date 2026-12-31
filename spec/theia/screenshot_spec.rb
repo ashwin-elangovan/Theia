@@ -79,6 +79,26 @@ RSpec.describe Theia, '.screenshot' do
       expect(shot.bytes).to start_with('RIFF')
     end
 
+    it 'applies a custom mobile viewport, touch input and scaling to the capture and masks' do
+      page = <<~HTML
+        <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+        <body style="margin:0"><div style="height:10px"></div>
+        <script>
+          if (navigator.maxTouchPoints > 0 && innerWidth === 430) document.querySelector('div').id = 'touch';
+        </script>
+      HTML
+      shot = described_class.screenshot(html: page, viewport: { width: 430, height: 932 }, mobile: true,
+                                        device_scale_factor: 3, ignore_selectors: ['#touch'])
+      expect(shot).to have_attributes(width: 1290, height: 2796)
+      expect(shot.ignored_regions).to eq([{ x: 0, y: 0, width: 1290, height: 30 }])
+    end
+
+    it 'uses custom landscape width and the document height for full-page capture' do
+      shot = described_class.screenshot(html: html, device: :tablet, orientation: :landscape,
+                                        viewport: { width: 400, height: 800 }, full_page: true)
+      expect(shot).to have_attributes(width: 1600, height: 2400)
+    end
+
     it 'scrolls to delayed lazy images and measures the page after they load' do
       page = <<~HTML
         <!doctype html><body style="margin:0; height:3600px">

@@ -26,4 +26,14 @@ RSpec.describe Theia::CLI do
     expect(cli.run(%w[compress --unknown])).to eq(2)
     expect(stderr.string).to include('invalid option')
   end
+
+  it 'passes custom device options to the screenshot API' do
+    allow(Theia).to receive(:screenshot).and_return(instance_double(Theia::ScreenshotResult, bytes: 'image'))
+    args = %w[screenshot --device tablet --viewport 320x720 --device-scale-factor 1.5 --no-mobile https://example.com -]
+    expect(cli.run(args)).to eq(0)
+    expect(Theia).to have_received(:screenshot).with(
+      'https://example.com', device: 'tablet', mobile: false, viewport: { width: 320, height: 720 },
+                             device_scale_factor: 1.5
+    )
+  end
 end
