@@ -40,6 +40,34 @@ module Theia
           return {x: x + window.scrollX, y: y + window.scrollY, width, height};
         }
       JS
+      WAIT_FOR_IMAGES = <<~JS
+        const [fullPage, done] = arguments;
+        const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        async function loadImages() {
+          // Scroll once through the initial document to trigger intersection observers.
+          // A fixed end point prevents infinite feeds from extending the loop.
+          if (fullPage) {
+            const {scrollX: left, scrollY: top, innerHeight} = window;
+            const height = document.scrollingElement?.scrollHeight || 0;
+            try {
+              for (let y = 0; y < height; y += Math.max(1, innerHeight)) {
+                window.scrollTo({left, top: y, behavior: 'instant'});
+                await paint();
+              }
+            } finally {
+              window.scrollTo({left, top, behavior: 'instant'});
+            }
+          }
+          // Broken images should not prevent the rest of the page from being captured.
+          await Promise.allSettled(Array.from(document.images, image => {
+            if (image.loading === 'lazy') image.loading = 'eager';
+            return image.decode();
+          }));
+          await paint();
+        }
+        loadImages().then(() => done(true), () => done(false));
+      JS
+
       # Obscura may omit byte counts from network events consumed by Ferrum.
       class ObscuraPage < Ferrum::Page
         def on(name, &block)
@@ -76,7 +104,7 @@ module Theia
       def initialize(engine:, configuration:, ws_url: nil)
         super(engine: engine)
         @path = configuration.browser_path
-        @flags = configuration.browser_options.transform_keys(&:to_s).freeze
+        @flags = browser_flags(configuration).freeze
         @ws_url = ws_url || configuration.ws_url if %i[remote_cdp obscura lightpanda].include?(engine)
         @size = configuration.pool_size
         @timeout = configuration.timeout
@@ -94,13 +122,24 @@ module Theia
         ensure
           browser.contexts.dispose(context.id) if context
         end
-      rescue Ferrum::TimeoutError, Ferrum::ProcessTimeoutError => e
+      rescue Ferrum::TimeoutError, Ferrum::ProcessTimeoutError, Ferrum::ScriptTimeoutError => e
         raise BrowserTimeoutError, e.message
       rescue Ferrum::Error, IOError, SocketError, SystemCallError => e
         raise BrowserError, e.message
       end
 
       private
+
+      def browser_flags(configuration)
+        flags = configuration.browser_options.transform_keys(&:to_s)
+        return flags unless %i[chrome headless_shell].include?(@engine) && configuration.use_system_dns
+
+        # Ferrum replaces the entire feature list when a launch flag is supplied.
+        defaults = Ferrum::Browser::Options::Chrome.options.to_h
+        disabled = flags.fetch('disable-features') { defaults['disable-features'] }
+        flags['disable-features'] = (disabled.to_s.split(',') | ['AsyncDns']).join(',')
+        flags
+      end
 
       def validate_configuration!
         raise ConfigurationError, 'pool_size must be a positive integer' unless @size.is_a?(Integer) && @size.positive?
@@ -175,8 +214,7 @@ module Theia
         apply_device(page, request)
         prepare_navigation(page, request)
         navigate(page, request)
-        page.network.wait_for_idle if request.wait_for_network_idle
-        wait_for_selector(page, request.wait_for_selector) if request.wait_for_selector
+        wait_for_page(page, request, full_page)
         freeze_page(page) if request.freeze_animations
 
         clip = capture_clip(page, request.element_selector, full_page)
@@ -230,6 +268,16 @@ module Theia
           values
         end
         page.command('Network.setCookies', cookies: cookies)
+      end
+
+      def wait_for_page(page, request, full_page)
+        page.network.wait_for_idle if request.wait_for_network_idle
+        wait_for_selector(page, request.wait_for_selector) if request.wait_for_selector
+        sleep(request.wait) if request.wait.positive?
+        return unless request.wait_for_images
+        return if page.evaluate_async(WAIT_FOR_IMAGES, @timeout, full_page)
+
+        raise BrowserError, 'Unable to prepare page images'
       end
 
       def wait_for_selector(page, selector)

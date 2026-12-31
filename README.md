@@ -44,6 +44,8 @@ shot.save('screenshot.webp')
 
 Theia reuses browser processes and opens a separate browser context for each capture. Use `Theia.shutdown!` to close the pool explicitly. `orientation: :landscape` swaps the preset dimensions. Pass `element_selector:` for an element capture, or `full_page: true` for the document. An element selector takes precedence when both are supplied. Captures support custom `headers:`, `cookies:`, and PNG, JPEG, WebP, and AVIF output. The returned `ignored_regions` use coordinates in the captured image, including the device pixel ratio and crop offset.
 
+For delayed content, use `wait: 1.5` to pause for 1.5 seconds after navigation and any network or selector waits. With `wait_for_images: true`, full-page captures scroll through the initial document once and restore the scroll position to trigger lazy loading. The browser requests eager loading and waits for the main document's image decoding attempts to finish, including failures. The defaults are `wait: 0` and `wait_for_images: false`. The CLI accepts `--wait 1.5 --wait-for-images`.
+
 | Engine | Source | Typical use |
 | --- | --- | --- |
 | `:headless_shell` | Finds `chrome-headless-shell` on PATH, then falls back to Chrome or Chromium | Default Chromium screenshots |
@@ -54,6 +56,8 @@ Theia reuses browser processes and opens a separate browser context for each cap
 | `:blitz` | Optional software renderer compiled into the gem | Static HTML such as emails and invoices |
 
 Theia searches PATH for local browsers and accepts an explicit `browser_path`. Obscura and Lightpanda use their own renderers, so keep screenshot baselines tied to an engine. Lightpanda supports viewport capture. A remote provider's capabilities depend on the browser and CDP methods it exposes.
+
+If DNS lookups dominate navigation, try `Theia.configure { |config| config.use_system_dns = true }`. This asks locally launched `:chrome` and `:headless_shell` browsers to use the system resolver by disabling Chromium's `AsyncDns` feature. The default is `false`. Benchmark both settings on your network. Theia pools browsers separately for different launch flags.
 
 Install Blitz with `THEIA_BLITZ=1 gem install theia --platform ruby`, then capture static HTML using `Theia.screenshot(html: '<h1>Invoice</h1>', engine: :blitz)`. Blitz supports in-memory HTML and full-page output. Give it inline styles and assets. It renders static content without JavaScript, network waits, browser credentials, and selector options.
 
@@ -121,6 +125,8 @@ cargo clippy --locked --all-targets -- -D warnings
 THEIA_TEST_BROWSER=/path/to/chromium bundle exec rspec
 bundle exec rubocop
 ```
+
+For full-page PNG timings, run `bundle exec ruby benchmark/screenshot.rb URL [URL ...]` with one or more page URLs. The script warms each browser and alternates the default and system DNS settings for local Chromium browsers. Set `THEIA_BROWSER_PATH` to test a different executable, or set `THEIA_ENGINE` to select a driver. Check reported heights for layout changes between captures.
 
 To benchmark the release build on your machine, run `bundle exec rake compile` and time a fixed image pair. Reuse the same test images and options when comparing runs.
 

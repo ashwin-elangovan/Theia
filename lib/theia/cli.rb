@@ -42,6 +42,8 @@ module Theia
         p.on('--orientation ORIENTATION') { |v| options[:orientation] = v }
         p.on('--full-page') { options[:full_page] = true }
         p.on('--element SELECTOR') { |v| options[:element_selector] = v }
+        p.on('--wait SECONDS', Float) { |v| options[:wait] = v }
+        p.on('--wait-for-images') { options[:wait_for_images] = true }
         p.on('--wait-for SELECTOR') { |v| options[:wait_for_selector] = v }
         p.on('--wait-for-network-idle') { options[:wait_for_network_idle] = true }
         p.on('--[no-]freeze-animations') { |v| options[:freeze_animations] = v }

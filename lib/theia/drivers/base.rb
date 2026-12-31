@@ -9,7 +9,8 @@ module Theia
       Capture = Data.define(:bytes, :url, :regions, :origin_x, :origin_y, :dpr)
       Request = Data.define(
         :url, :html, :device, :orientation, :full_page, :format, :quality, :freeze_animations,
-        :wait_for_network_idle, :wait_for_selector, :element_selector, :ignore_selectors, :headers, :cookies
+        :wait_for_network_idle, :wait_for_selector, :wait, :wait_for_images,
+        :element_selector, :ignore_selectors, :headers, :cookies
       )
 
       def initialize(engine:)

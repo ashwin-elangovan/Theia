@@ -39,11 +39,26 @@ RSpec.describe Theia, '.screenshot' do
         server.shutdown
         thread&.join
         described_class.configure do |config|
-          %i[browser_path browser_options timeout pool_size].each do |attribute|
+          %i[browser_path browser_options timeout pool_size use_system_dns].each do |attribute|
             config.public_send("#{attribute}=", previous.public_send(attribute))
           end
         end
       end
+    end
+
+    it 'uses a separate browser for system DNS and preserves existing launch options' do
+      allow(Ferrum::Browser).to receive(:new).and_call_original
+      config = described_class.configuration
+      flags = config.browser_options.merge('disable-features' => 'TranslateUI').freeze
+      config.browser_options = flags
+      [false, true, false].each do |enabled|
+        config.use_system_dns = enabled
+        described_class.screenshot(html: html, engine: :chrome)
+      end
+
+      expect(Ferrum::Browser).to have_received(:new).with(hash_including(browser_options: flags)).once
+      expected = flags.merge('disable-features' => 'TranslateUI,AsyncDns')
+      expect(Ferrum::Browser).to have_received(:new).with(hash_including(browser_options: expected)).once
     end
 
     it 'masks a changing page region so the screenshots compare exactly' do
@@ -64,6 +79,22 @@ RSpec.describe Theia, '.screenshot' do
       expect(shot.bytes).to start_with('RIFF')
     end
 
+    it 'scrolls to delayed lazy images and measures the page after they load' do
+      page = <<~HTML
+        <!doctype html><body style="margin:0; height:3600px">
+        <img id="photo" loading="lazy" style="position:absolute; top:3000px; width:100px; height:100px">
+        <script>
+          const image = document.getElementById('photo');
+          image.onload = () => document.body.style.height = '3700px';
+          setTimeout(() => new IntersectionObserver(([entry]) => {
+            if (entry.isIntersecting) image.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+          }).observe(image), 100);
+        </script>
+      HTML
+      shot = described_class.screenshot(html: page, full_page: true, wait: 0.2, wait_for_images: true)
+      expect(shot.height).to eq(3700)
+    end
+
     it 'connects to a separately launched browser through a WebSocket endpoint' do
       options = described_class.configuration.browser_options
       browser = Ferrum::Browser.new(browser_path: described_class.configuration.browser_path, headless: :new,
@@ -79,6 +110,10 @@ RSpec.describe Theia, '.screenshot' do
   it 'validates incompatible Lightpanda captures before opening a connection' do
     expect { described_class.screenshot(html: html, engine: :lightpanda, full_page: true) }
       .to raise_error(Theia::UnsupportedCapabilityError)
+  end
+
+  it 'rejects negative delays before opening a browser' do
+    expect { described_class.screenshot(html: html, wait: -1) }.to raise_error(Theia::ConfigurationError, /wait/)
   end
 
   it 'renders HTML without a browser when the optional Blitz feature is enabled' do

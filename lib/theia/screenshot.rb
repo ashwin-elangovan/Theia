@@ -11,8 +11,13 @@ module Theia
 
     def call(url = nil, html: nil, engine: nil, ws_url: nil, device: :desktop, orientation: :portrait,
              full_page: false, format: :png, quality: 85, freeze_animations: true, wait_for_network_idle: false,
-             wait_for_selector: nil, element_selector: nil, ignore_selectors: [], headers: {}, cookies: [])
+             wait_for_selector: nil, wait: 0, wait_for_images: false, element_selector: nil,
+             ignore_selectors: [], headers: {}, cookies: [])
       validate_target!(url, html)
+      unless wait.is_a?(Numeric) && wait.real? && wait.finite? && wait >= 0
+        raise ConfigurationError, 'wait must be a finite, non-negative number of seconds'
+      end
+
       configuration = Theia.configuration
       engine = (engine || configuration.screenshot_engine).to_s.to_sym
       orientation = orientation.to_s.to_sym
@@ -26,6 +31,7 @@ module Theia
         url: url, html: html, device: Devices.fetch(device, orientation), orientation: orientation,
         full_page: full_page, format: format, quality: quality, freeze_animations: freeze_animations,
         wait_for_network_idle: wait_for_network_idle, wait_for_selector: wait_for_selector,
+        wait: wait, wait_for_images: wait_for_images,
         element_selector: element_selector, ignore_selectors: Array(ignore_selectors),
         headers: headers, cookies: cookies
       )
